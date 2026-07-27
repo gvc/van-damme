@@ -194,9 +194,7 @@ impl<'a> SessionLauncher<'a> {
                     .join(&session_name);
                 worktree_path
                     .to_str()
-                    .ok_or_else(|| {
-                        color_eyre::eyre::eyre!("Worktree path contains invalid UTF-8")
-                    })?
+                    .ok_or_else(|| color_eyre::eyre::eyre!("Worktree path contains invalid UTF-8"))?
                     .to_string()
             }
             _ => directory.to_string(),

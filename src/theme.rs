@@ -63,20 +63,20 @@ pub fn parse_theme_file(path: &Path) -> Theme {
             .unwrap_or(fallback)
     };
     Theme {
-        bg:           get("bg",           SYNDICATE.bg),
-        text:         get("text",         SYNDICATE.text),
-        border:       get("border",       SYNDICATE.border),
-        border_bright:get("border_bright",SYNDICATE.border_bright),
-        accent:       get("accent",       SYNDICATE.accent),
-        accent_bright:get("accent_bright",SYNDICATE.accent_bright),
-        gray:         get("gray",         SYNDICATE.gray),
-        gray_dim:     get("gray_dim",     SYNDICATE.gray_dim),
-        cyan:         get("cyan",         SYNDICATE.cyan),
-        cyan_vivid:   get("cyan_vivid",   SYNDICATE.cyan_vivid),
-        green:        get("green",        SYNDICATE.green),
-        error:        get("error",        SYNDICATE.error),
+        bg: get("bg", SYNDICATE.bg),
+        text: get("text", SYNDICATE.text),
+        border: get("border", SYNDICATE.border),
+        border_bright: get("border_bright", SYNDICATE.border_bright),
+        accent: get("accent", SYNDICATE.accent),
+        accent_bright: get("accent_bright", SYNDICATE.accent_bright),
+        gray: get("gray", SYNDICATE.gray),
+        gray_dim: get("gray_dim", SYNDICATE.gray_dim),
+        cyan: get("cyan", SYNDICATE.cyan),
+        cyan_vivid: get("cyan_vivid", SYNDICATE.cyan_vivid),
+        green: get("green", SYNDICATE.green),
+        error: get("error", SYNDICATE.error),
         session_name: get("session_name", SYNDICATE.session_name),
-        neon_pink:    get("neon_pink",    SYNDICATE.neon_pink),
+        neon_pink: get("neon_pink", SYNDICATE.neon_pink),
     }
 }
 
