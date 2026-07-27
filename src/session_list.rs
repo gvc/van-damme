@@ -31,27 +31,53 @@ fn repo_root_from_worktree(worktree_path: &str) -> Option<&str> {
         .map(|idx| &worktree_path[..idx])
 }
 
+/// Path to the `git` binary. Overridable in tests so a stub can stand in for
+/// git without mutating `PATH`, which is process-global and would race the
+/// other tests that shell out to the real git.
+#[cfg(not(test))]
+fn git_binary() -> String {
+    "git".to_string()
+}
+
+#[cfg(test)]
+thread_local! {
+    static GIT_BINARY_OVERRIDE: std::cell::RefCell<Option<String>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+fn git_binary() -> String {
+    GIT_BINARY_OVERRIDE.with(|g| g.borrow().clone().unwrap_or_else(|| "git".to_string()))
+}
+
 /// Remove a git worktree properly: `git worktree remove --force`, then prune.
 /// Falls back to `remove_dir_all` if git command unavailable.
+///
+/// Uses `output()` rather than `status()` with a piped stderr: `status()` leaves
+/// the pipe undrained, so a git that writes more than the ~64KB pipe buffer
+/// blocks on `write()` forever and wedges this thread. `output()` reads both
+/// pipes concurrently. `stdin` is nulled so git can never block on a prompt
+/// (credentials, editor) — invisible while the TUI holds the terminal.
 fn remove_git_worktree(worktree_path: &str) -> Result<(), String> {
     if let Some(repo_root) = repo_root_from_worktree(worktree_path) {
-        let status = std::process::Command::new("git")
+        let output = std::process::Command::new(git_binary())
             .args(["worktree", "remove", "--force", worktree_path])
             .current_dir(repo_root)
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::piped())
-            .status();
+            .stdin(std::process::Stdio::null())
+            .output();
 
-        match status {
-            Ok(s) if s.success() => return Ok(()),
-            _ => {}
+        if let Ok(ref o) = output
+            && o.status.success()
+        {
+            return Ok(());
         }
 
         // Fallback: remove dir then prune stale metadata
         let rm_result = std::fs::remove_dir_all(worktree_path).map_err(|e| e.to_string());
-        let _ = std::process::Command::new("git")
+        let _ = std::process::Command::new(git_binary())
             .args(["worktree", "prune"])
             .current_dir(repo_root)
+            .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .status();
@@ -81,6 +107,7 @@ struct PendingWorktreeDelete {
     session_name: String,
     worktree_path: String,
     rx: mpsc::Receiver<Result<(), String>>,
+    handle: Option<thread::JoinHandle<()>>,
 }
 
 #[derive(Debug)]
@@ -177,8 +204,7 @@ impl SessionList {
             self.all_sessions
                 .iter()
                 .filter(|s| {
-                    let display_dir =
-                        repo_root_from_worktree(&s.directory).unwrap_or(&s.directory);
+                    let display_dir = repo_root_from_worktree(&s.directory).unwrap_or(&s.directory);
                     shorten_path(display_dir, usize::MAX)
                         .to_lowercase()
                         .contains(&q)
@@ -396,7 +422,7 @@ impl SessionList {
     fn spawn_worktree_delete(&mut self, session_name: String, worktree_path: String) {
         let (tx, rx) = mpsc::channel();
         let path = worktree_path.clone();
-        thread::spawn(move || {
+        let handle = thread::spawn(move || {
             let result = remove_git_worktree(&path);
             let _ = tx.send(result);
         });
@@ -404,7 +430,65 @@ impl SessionList {
             session_name,
             worktree_path,
             rx,
+            handle: Some(handle),
         });
+    }
+
+    /// Whether any background worktree deletion is still running.
+    pub fn has_pending_worktree_deletes(&self) -> bool {
+        !self.pending_worktree_deletes.is_empty()
+    }
+
+    /// Wait for in-flight worktree deletions to finish, up to `timeout`.
+    ///
+    /// Called on quit, *after* the terminal is restored, so a slow delete shows
+    /// as a plain-text notice rather than a frozen alternate screen. Threads
+    /// still running at the deadline are abandoned — they only touch a worktree
+    /// dir that is already unlinked from the session DB, so leaving them to be
+    /// reaped at process exit is safe.
+    pub fn drain_worktree_deletes(&mut self, timeout: std::time::Duration) -> Vec<String> {
+        let deadline = std::time::Instant::now() + timeout;
+        let mut messages = Vec::new();
+
+        for pending in self.pending_worktree_deletes.drain(..) {
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            let PendingWorktreeDelete {
+                session_name,
+                worktree_path,
+                rx,
+                handle,
+            } = pending;
+
+            match rx.recv_timeout(remaining) {
+                Ok(Ok(())) => {
+                    if let Some(h) = handle {
+                        let _ = h.join();
+                    }
+                    messages.push(format!(
+                        "Deleted worktree for '{session_name}': {worktree_path}"
+                    ));
+                }
+                Ok(Err(e)) => {
+                    if let Some(h) = handle {
+                        let _ = h.join();
+                    }
+                    messages.push(format!(
+                        "Failed to remove worktree at '{worktree_path}': {e}"
+                    ));
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    messages.push(format!(
+                        "Worktree delete for '{session_name}' exited unexpectedly: {worktree_path}"
+                    ));
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    messages.push(format!(
+                        "Still removing worktree at '{worktree_path}' — continuing in background."
+                    ));
+                }
+            }
+        }
+        messages
     }
 
     /// Poll pending background worktree deletions. Surfaces the first
@@ -413,8 +497,13 @@ impl SessionList {
     pub fn poll_worktree_deletes(&mut self) {
         let mut completed: Vec<(String, String, Result<(), String>)> = Vec::new();
         self.pending_worktree_deletes
-            .retain(|pending| match pending.rx.try_recv() {
+            .retain_mut(|pending| match pending.rx.try_recv() {
                 Ok(result) => {
+                    // Thread has sent its result, so it is about to exit; join
+                    // to reap it instead of leaking the handle.
+                    if let Some(h) = pending.handle.take() {
+                        let _ = h.join();
+                    }
                     completed.push((
                         pending.session_name.clone(),
                         pending.worktree_path.clone(),
@@ -423,6 +512,9 @@ impl SessionList {
                     false
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
+                    if let Some(h) = pending.handle.take() {
+                        let _ = h.join();
+                    }
                     completed.push((
                         pending.session_name.clone(),
                         pending.worktree_path.clone(),
@@ -608,9 +700,7 @@ impl SessionList {
                                 .fg(t.accent_bright)
                                 .add_modifier(Modifier::BOLD)
                         } else {
-                            Style::default()
-                                .fg(t.cyan)
-                                .add_modifier(Modifier::BOLD)
+                            Style::default().fg(t.cyan).add_modifier(Modifier::BOLD)
                         };
                         frame.render_widget(
                             Paragraph::new(Line::from(vec![Span::styled(
@@ -747,7 +837,13 @@ impl SessionList {
     }
 }
 
-fn draw_session_card(frame: &mut Frame, area: Rect, session: &SessionRecord, is_selected: bool, t: &Theme) {
+fn draw_session_card(
+    frame: &mut Frame,
+    area: Rect,
+    session: &SessionRecord,
+    is_selected: bool,
+    t: &Theme,
+) {
     let (status_label, state_color) = if session.claude_session_id.is_none() {
         ("", t.gray_dim)
     } else {
@@ -1444,10 +1540,98 @@ mod tests {
             session_name: "feat".to_string(),
             worktree_path: "/tmp/x".to_string(),
             rx,
+            handle: None,
         });
         list.poll_worktree_deletes();
         assert_eq!(list.pending_worktree_deletes.len(), 1);
         assert!(list.status_message.is_none());
+    }
+
+    /// Regression: a child writing more than the OS pipe buffer (~64KB) used to
+    /// deadlock because stderr was piped but never drained while `status()`
+    /// waited. A real `git worktree remove` emitting many warnings hung here,
+    /// wedging the worker thread and, on quit, the whole app.
+    #[test]
+    fn test_remove_git_worktree_survives_large_git_stderr() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        let worktree = repo.join(".claude/worktrees/feat");
+        std::fs::create_dir_all(&worktree).unwrap();
+
+        // Shim a `git` that floods stderr well past the pipe buffer and fails,
+        // forcing the fallback path. If stderr is not drained, this never exits.
+        let bin = tmp.path().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let git = bin.join("git");
+        std::fs::write(
+            &git,
+            "#!/bin/sh\ni=0\nwhile [ $i -lt 4000 ]; do\n  echo \"warning: could not remove untracked file with a reasonably long name\" >&2\n  i=$((i+1))\ndone\nexit 1\n",
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+
+        // Run the call on a worker thread that sets the (thread-local) git
+        // override, and have the test thread act as watchdog. Before the fix
+        // the worker blocks forever writing to an undrained stderr pipe.
+        let (tx, rx) = mpsc::channel();
+        let target = worktree.to_string_lossy().to_string();
+        let git_path = git.to_string_lossy().to_string();
+        let handle = thread::spawn(move || {
+            GIT_BINARY_OVERRIDE.with(|g| *g.borrow_mut() = Some(git_path));
+            let _ = tx.send(remove_git_worktree(&target));
+        });
+
+        let result = rx.recv_timeout(std::time::Duration::from_secs(20));
+        assert!(
+            result.is_ok(),
+            "remove_git_worktree deadlocked on a git that floods stderr"
+        );
+        let _ = handle.join();
+        // Fallback removed the directory even though the git shim failed.
+        assert!(!worktree.exists(), "fallback should have removed worktree");
+    }
+
+    #[test]
+    fn test_drain_worktree_deletes_reports_completed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("gone");
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let mut list = SessionList::new(vec![]);
+        list.spawn_worktree_delete("feat".to_string(), dir.to_string_lossy().to_string());
+        assert!(list.has_pending_worktree_deletes());
+
+        let msgs = list.drain_worktree_deletes(std::time::Duration::from_secs(10));
+        assert_eq!(msgs.len(), 1);
+        assert!(msgs[0].contains("Deleted worktree for 'feat'"), "{msgs:?}");
+        assert!(!list.has_pending_worktree_deletes());
+        assert!(!dir.exists());
+    }
+
+    /// Quit must not block forever on a delete that never finishes.
+    #[test]
+    fn test_drain_worktree_deletes_times_out_instead_of_hanging() {
+        let mut list = SessionList::new(vec![]);
+        let (_tx, rx) = mpsc::channel::<Result<(), String>>();
+        list.pending_worktree_deletes.push(PendingWorktreeDelete {
+            session_name: "stuck".to_string(),
+            worktree_path: "/tmp/stuck".to_string(),
+            rx,
+            handle: None,
+        });
+
+        let start = std::time::Instant::now();
+        let msgs = list.drain_worktree_deletes(std::time::Duration::from_millis(200));
+        let elapsed = start.elapsed();
+
+        assert!(elapsed < std::time::Duration::from_secs(3), "{elapsed:?}");
+        assert_eq!(msgs.len(), 1);
+        assert!(msgs[0].contains("Still removing worktree"), "{msgs:?}");
+        assert!(!list.has_pending_worktree_deletes());
     }
 
     #[test]

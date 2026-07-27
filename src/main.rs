@@ -284,6 +284,16 @@ fn main() -> Result<()> {
         tui::restore()?;
     }
 
+    // Restore the terminal *before* waiting on background worktree deletions so
+    // a slow delete prints a plain-text notice instead of freezing on the
+    // alternate screen. Anything still running past the timeout is abandoned.
+    if session_list.has_pending_worktree_deletes() {
+        println!("Finishing worktree cleanup...");
+        for msg in session_list.drain_worktree_deletes(std::time::Duration::from_secs(5)) {
+            println!("{msg}");
+        }
+    }
+
     Ok(())
 }
 
