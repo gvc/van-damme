@@ -999,8 +999,7 @@ impl App {
         let hints_idx = next_idx;
 
         // Directory label
-        let dir_label =
-            Paragraph::new("Directory:").style(Style::default().fg(t.text).bg(t.bg));
+        let dir_label = Paragraph::new("Directory:").style(Style::default().fg(t.text).bg(t.bg));
         frame.render_widget(dir_label, chunks[dir_label_idx]);
 
         // Directory input
@@ -1030,8 +1029,7 @@ impl App {
         frame.render_widget(dir_para, chunks[dir_input_idx]);
 
         // Title label
-        let title_label =
-            Paragraph::new("Title:").style(Style::default().fg(t.text).bg(t.bg));
+        let title_label = Paragraph::new("Title:").style(Style::default().fg(t.text).bg(t.bg));
         frame.render_widget(title_label, chunks[title_label_idx]);
 
         // Title input
@@ -1056,8 +1054,8 @@ impl App {
         if self.git_mode == GitMode::Branch
             && let (Some(bl_idx), Some(bi_idx)) = (branch_label_idx, branch_input_idx)
         {
-            let branch_label = Paragraph::new("Branch name:")
-                .style(Style::default().fg(t.text).bg(t.bg));
+            let branch_label =
+                Paragraph::new("Branch name:").style(Style::default().fg(t.text).bg(t.bg));
             frame.render_widget(branch_label, chunks[bl_idx]);
 
             let branch_border_color = if self.focused_field == InputField::BranchName {
@@ -1089,8 +1087,8 @@ impl App {
         }
 
         // Prompt label
-        let prompt_label = Paragraph::new("Prompt (optional):")
-            .style(Style::default().fg(t.text).bg(t.bg));
+        let prompt_label =
+            Paragraph::new("Prompt (optional):").style(Style::default().fg(t.text).bg(t.bg));
         frame.render_widget(prompt_label, chunks[prompt_label_idx]);
 
         // Prompt input
@@ -1464,8 +1462,7 @@ impl App {
         .split(inner);
 
         // Title label
-        let title_label =
-            Paragraph::new("Title:").style(Style::default().fg(t.text).bg(t.bg));
+        let title_label = Paragraph::new("Title:").style(Style::default().fg(t.text).bg(t.bg));
         frame.render_widget(title_label, chunks[0]);
 
         // Title input
@@ -1485,8 +1482,7 @@ impl App {
         frame.render_widget(title_para, chunks[1]);
 
         // Directory label
-        let dir_label =
-            Paragraph::new("Directory:").style(Style::default().fg(t.text).bg(t.bg));
+        let dir_label = Paragraph::new("Directory:").style(Style::default().fg(t.text).bg(t.bg));
         frame.render_widget(dir_label, chunks[2]);
 
         // Directory input
@@ -2589,13 +2585,19 @@ mod tests {
 
     #[test]
     fn test_model_selection_from_model_id_known() {
-        assert_eq!(ModelSelection::from_model_id("fable"), ModelSelection::Fable);
+        assert_eq!(
+            ModelSelection::from_model_id("fable"),
+            ModelSelection::Fable
+        );
         assert_eq!(ModelSelection::from_model_id("opus"), ModelSelection::Opus);
         assert_eq!(
             ModelSelection::from_model_id("sonnet"),
             ModelSelection::Sonnet
         );
-        assert_eq!(ModelSelection::from_model_id("haiku"), ModelSelection::Haiku);
+        assert_eq!(
+            ModelSelection::from_model_id("haiku"),
+            ModelSelection::Haiku
+        );
     }
 
     #[test]

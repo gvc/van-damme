@@ -169,10 +169,7 @@ mod tests {
         let (_tmp, path) = temp_path();
         save_last_model_to(&path, Some("haiku")).unwrap();
         let prefs = load_prefs_from(&path).unwrap();
-        assert_eq!(
-            prefs.last_model,
-            Some("haiku".to_string())
-        );
+        assert_eq!(prefs.last_model, Some("haiku".to_string()));
     }
 
     #[test]

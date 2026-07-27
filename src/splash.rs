@@ -1172,11 +1172,8 @@ impl SplashState {
                 break;
             }
             frame.render_widget(
-                Paragraph::new(Span::styled(
-                    *line,
-                    Style::default().fg(t.accent_bright),
-                ))
-                .alignment(Alignment::Center),
+                Paragraph::new(Span::styled(*line, Style::default().fg(t.accent_bright)))
+                    .alignment(Alignment::Center),
                 Rect::new(area.x, y, area.width, 1),
             );
             y += 1;

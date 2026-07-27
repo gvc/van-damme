@@ -1,0 +1,72 @@
+# Syndicate Theme
+# Inspired by the 1993 DOS game Syndicate by Bullfrog Productions
+# Dark cyberpunk palette — steel blues, burnt orange accents
+# Colors sourced from multiple in-game screenshots (menus, HUD, city maps)
+
+[palette]
+# Backgrounds
+bg_dark    = "#0a0a0a"   # Deepest black — main background
+bg_shadow  = "#181020"   # Purple-black — floating panels, popups
+bg         = "#121a24"   # Dark navy — primary surface
+bg_light   = "#1a2a3a"   # Blue-gray — panels, secondary surfaces
+
+# Foregrounds
+fg_dim     = "#506070"   # Muted gray — inactive, comments
+fg         = "#8a9aaa"   # Light steel — default text
+fg_bright  = "#c0c8d0"   # Off-white — emphasized text
+fg_glow    = "#e0e0d0"   # Warm white — lit windows, bright highlights
+
+# Blues (structure, borders, UI chrome)
+blue_dark  = "#1a3a5a"   # Dark steel — subtle borders
+blue       = "#3a5a7a"   # Medium steel — borders, outlines
+blue_light = "#4a8a9a"   # Cyan-teal — highlights, selections
+
+# Cyans (minimap, info, active indicators)
+cyan       = "#40a0b0"   # Muted cyan — active windows, info
+cyan_vivid = "#00c8c8"   # Vivid cyan — minimap roads, bright indicators
+
+# Oranges (accents, alerts, action)
+orange_dark  = "#803010" # Deep burnt — subtle warm accent
+orange       = "#c06020" # Burnt orange — primary accent
+orange_light = "#e08030" # Bright amber — active elements, warnings
+orange_hot   = "#e04820" # HUD red-orange — agent selection panels
+
+# Yellows (hazard markings, caution)
+gold       = "#e0a030"   # Warm gold — numbers, special values
+yellow     = "#c0c000"   # Hazard yellow — road chevrons, caution stripes
+
+# Greens (success, vegetation, CRT)
+green      = "#40a040"   # Terminal green — success, git add
+green_olive = "#608040"  # Olive — grass, vegetation, muted organic
+
+# Browns (terrain, buildings)
+brown_dark = "#5a3828"   # Dark leather — subtle warm bg
+brown      = "#b08050"   # Sandy — variable decorators, annotations
+brown_brick = "#a06040"  # Terracotta — building walls, warm structure
+
+# Gray (operators, punctuation)
+gray       = "#505860"   # Cool gray — brackets, operators
+
+# Red (danger, errors)
+red        = "#802020"   # Dark crimson — errors, critical
+red_light  = "#a03030"   # Lighter red — diagnostics, git delete
+
+# Semantic aliases
+[semantic]
+accent     = "#c06020"   # orange
+success    = "#40a040"   # green
+warning    = "#e08030"   # orange_light
+error      = "#802020"   # red
+info       = "#40a0b0"   # cyan
+border     = "#3a5a7a"   # blue
+selection  = "#1a3a5a"   # blue_dark
+highlight  = "#00c8c8"   # cyan_vivid
+caution    = "#c0c000"   # yellow
+glow       = "#e0e0d0"   # fg_glow
+
+# Style guide
+[style]
+# UI elements should use colored background blocks with bright foreground text
+# rather than colored text on a transparent background. This gives a badge/label
+# feel consistent with the original Syndicate HUD panels.
+approach = "bg-blocks"   # colored bg + bright fg, not colored fg on transparent bg
