@@ -98,14 +98,16 @@ fn record_directory_to(path: &Path, directory: &str) -> Result<()> {
 /// Forget a directory: drops it from the recent list entirely. If the directory
 /// is used again later, `record_directory` re-adds it as a fresh entry.
 /// Removing a directory that isn't listed is a no-op.
-// TODO(workspaces): drop the allow once the workspaces screen calls this.
-#[allow(dead_code)]
+/// No-op when `VAN_DAMME_TEST` is set, mirroring `record_directory`, so tests
+/// exercising the removal UI cannot mutate the real DB.
 pub fn remove_directory(directory: &str) -> Result<()> {
+    if std::env::var("VAN_DAMME_TEST").is_ok() {
+        return Ok(());
+    }
     let path = default_db_path()?;
     remove_directory_from(&path, directory)
 }
 
-#[allow(dead_code)]
 fn remove_directory_from(path: &Path, directory: &str) -> Result<()> {
     let normalized = normalize_dir(directory);
     let mut db = load_db_from(path)?;

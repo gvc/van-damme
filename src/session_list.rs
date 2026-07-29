@@ -93,6 +93,7 @@ pub enum SessionListAction {
     Quit,
     NewTask,
     NewTmuxSession,
+    Workspaces,
     Attach { session_name: String },
 }
 
@@ -175,6 +176,12 @@ impl SessionList {
     #[allow(dead_code)]
     pub fn sessions(&self) -> &[SessionRecord] {
         self.list.items()
+    }
+
+    /// Every live session, ignoring any active search filter. Callers counting
+    /// sessions per directory want this rather than the filtered view.
+    pub fn all_sessions(&self) -> &[SessionRecord] {
+        &self.all_sessions
     }
 
     pub fn refresh(&mut self) {
@@ -289,6 +296,7 @@ impl SessionList {
             }
             KeyCode::Char('n') => SessionListAction::NewTask,
             KeyCode::Char('t') => SessionListAction::NewTmuxSession,
+            KeyCode::Char('w') => SessionListAction::Workspaces,
             KeyCode::Up | KeyCode::Char('k') => {
                 self.last_activity = std::time::Instant::now();
                 self.list.move_up();
@@ -948,7 +956,7 @@ fn draw_session_card(
     );
 }
 
-fn shorten_path(path: &str, max_len: usize) -> String {
+pub(crate) fn shorten_path(path: &str, max_len: usize) -> String {
     if max_len == 0 {
         return String::new();
     }
@@ -965,7 +973,7 @@ fn shorten_path(path: &str, max_len: usize) -> String {
     truncate_str(&tilde, max_len)
 }
 
-fn truncate_str(s: &str, max_len: usize) -> String {
+pub(crate) fn truncate_str(s: &str, max_len: usize) -> String {
     if max_len == 0 {
         return String::new();
     }
