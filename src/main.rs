@@ -130,7 +130,7 @@ fn main() -> Result<()> {
                     }
                 }
                 Screen::Workspaces => {
-                    if let Some(ref ws) = workspaces_screen {
+                    if let Some(ref mut ws) = workspaces_screen {
                         ws.draw(frame, t);
                     }
                 }
@@ -313,6 +313,12 @@ fn main() -> Result<()> {
                                 // Still running, keep waiting
                             }
                         }
+                    }
+                }
+                Screen::Workspaces => {
+                    if let Some(ref mut ws) = workspaces_screen {
+                        ws.poll_git_info();
+                        ws.poll_clone();
                     }
                 }
                 _ => {}

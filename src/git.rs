@@ -177,6 +177,82 @@ fn has_uncommitted_changes(directory: &str) -> Result<bool> {
     Ok(!output.stdout.is_empty())
 }
 
+/// Branch name and dirty flag for a directory, as shown in the workspaces list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DirGitInfo {
+    pub branch: String,
+    pub dirty: bool,
+}
+
+/// Read branch and dirty state for `directory`. `None` when it isn't a git repo
+/// or git fails, which the caller renders as a blank column.
+///
+/// `stdin` is nulled and `GIT_TERMINAL_PROMPT=0` set so git can never block on a
+/// prompt — this runs off the UI thread while the TUI holds the terminal, so a
+/// prompt would be invisible and would hang the worker forever.
+pub fn dir_git_info(directory: &str) -> Option<DirGitInfo> {
+    let branch_out = Command::new("git")
+        .args(["rev-parse", "--abbrev-ref", "HEAD"])
+        .current_dir(directory)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    if !branch_out.status.success() {
+        return None;
+    }
+    let branch = String::from_utf8_lossy(&branch_out.stdout)
+        .trim()
+        .to_string();
+    if branch.is_empty() {
+        return None;
+    }
+
+    // A repo with no commits yet has no resolvable HEAD; treat it as clean
+    // rather than dropping the row's branch entirely.
+    let dirty = Command::new("git")
+        .args(["status", "--porcelain"])
+        .current_dir(directory)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .is_some_and(|o| !o.stdout.is_empty());
+
+    Some(DirGitInfo { branch, dirty })
+}
+
+/// Run `git init` in an existing directory.
+pub fn init_repo(directory: &str) -> Result<()> {
+    run_git(directory, &["init"])
+}
+
+/// Clone `url` into `parent/name`. Returns the created directory on success.
+///
+/// Refuses to clone onto an existing path rather than letting git fail partway,
+/// and nulls stdin plus disables terminal prompts so a private repo without
+/// working credentials fails fast instead of hanging on a hidden auth prompt.
+pub fn clone_repo(url: &str, parent: &str, name: &str) -> Result<String> {
+    let dest = std::path::Path::new(parent).join(name);
+    if dest.exists() {
+        return Err(eyre!("{} already exists", dest.display()));
+    }
+    std::fs::create_dir_all(parent)?;
+
+    let output = Command::new("git")
+        .args(["clone", url, &dest.to_string_lossy()])
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(std::process::Stdio::null())
+        .output()?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(eyre!("{}", stderr.trim()));
+    }
+    Ok(dest.to_string_lossy().to_string())
+}
+
 /// Return names of existing worktrees under `<directory>/.claude/worktrees/`.
 /// Returns subdirectory names only (not full paths). Returns empty vec if none exist.
 pub fn list_worktrees(directory: &str) -> Vec<String> {
@@ -652,5 +728,70 @@ mod tests {
 
         let result = list_worktrees(tmp.path().to_str().unwrap());
         assert_eq!(result, vec!["real-worktree"]);
+    }
+
+    #[test]
+    fn test_dir_git_info_reports_branch_and_clean_state() {
+        let tmp = tempfile::tempdir().unwrap();
+        init_test_repo(tmp.path());
+
+        let info = dir_git_info(tmp.path().to_str().unwrap()).expect("repo should report info");
+        assert!(!info.branch.is_empty());
+        assert!(!info.dirty, "freshly committed repo is clean");
+    }
+
+    #[test]
+    fn test_dir_git_info_detects_dirty_worktree() {
+        let tmp = tempfile::tempdir().unwrap();
+        init_test_repo(tmp.path());
+        std::fs::write(tmp.path().join("scratch.txt"), "uncommitted").unwrap();
+
+        let info = dir_git_info(tmp.path().to_str().unwrap()).unwrap();
+        assert!(info.dirty);
+    }
+
+    #[test]
+    fn test_dir_git_info_none_for_non_repo() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert_eq!(dir_git_info(tmp.path().to_str().unwrap()), None);
+    }
+
+    #[test]
+    fn test_init_repo_creates_git_dir() {
+        let tmp = tempfile::tempdir().unwrap();
+        init_repo(tmp.path().to_str().unwrap()).unwrap();
+        assert!(tmp.path().join(".git").exists());
+    }
+
+    #[test]
+    fn test_clone_repo_refuses_existing_destination() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir(tmp.path().join("taken")).unwrap();
+
+        let err = clone_repo(
+            "https://github.com/example/taken.git",
+            tmp.path().to_str().unwrap(),
+            "taken",
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("already exists"));
+    }
+
+    #[test]
+    fn test_clone_repo_from_local_source() {
+        // Clone a local repo so the test needs no network.
+        let src = tempfile::tempdir().unwrap();
+        init_test_repo(src.path());
+        let dest_parent = tempfile::tempdir().unwrap();
+
+        let out = clone_repo(
+            src.path().to_str().unwrap(),
+            dest_parent.path().to_str().unwrap(),
+            "cloned",
+        )
+        .unwrap();
+
+        assert!(dest_parent.path().join("cloned").join(".git").exists());
+        assert!(out.ends_with("cloned"));
     }
 }
