@@ -265,6 +265,13 @@ impl App {
         Self::with_recent_dirs_mode_and_model(recent_dirs, form_mode, None)
     }
 
+    /// Prefill the directory field, overriding the most-recent-dir default.
+    /// Used when the form is opened for a directory the user already picked.
+    pub fn set_directory(&mut self, directory: &str) {
+        self.dir_input = Input::new(directory.to_string());
+        self.dir_suggestion = None;
+    }
+
     pub fn with_recent_dirs_mode_and_model(
         recent_dirs: Vec<String>,
         form_mode: FormMode,

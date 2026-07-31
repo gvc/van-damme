@@ -14,6 +14,7 @@ mod splash;
 pub mod theme;
 mod tmux;
 mod tui;
+mod workspaces;
 
 use std::sync::mpsc;
 use std::thread;
@@ -27,12 +28,14 @@ use ratatui::widgets::{Block, Borders, Clear, Paragraph};
 use app::{Action, App};
 use event::{Event, EventHandler};
 use session_list::{SessionList, SessionListAction};
+use workspaces::{WorkspacesAction, WorkspacesScreen};
 
 #[derive(Debug)]
 enum Screen {
     SessionList,
     NewTask,
     Launching,
+    Workspaces,
 }
 
 struct LaunchState {
@@ -102,6 +105,7 @@ fn main() -> Result<()> {
     );
     let mut screen = Screen::SessionList;
     let mut launch_state: Option<LaunchState> = None;
+    let mut workspaces_screen: Option<WorkspacesScreen> = None;
     let mut running = true;
     let mut current_theme = preferences::load_theme();
     let mut prefs_mtime: Option<std::time::SystemTime> = preferences::prefs_mtime();
@@ -123,6 +127,11 @@ fn main() -> Result<()> {
                 Screen::Launching => {
                     if let Some(ref state) = launch_state {
                         draw_launching(frame, state, t);
+                    }
+                }
+                Screen::Workspaces => {
+                    if let Some(ref mut ws) = workspaces_screen {
+                        ws.draw(frame, t);
                     }
                 }
             }
@@ -157,6 +166,11 @@ fn main() -> Result<()> {
                                         app::FormMode::NewTmuxSession,
                                     );
                                     screen = Screen::NewTask;
+                                }
+                                SessionListAction::Workspaces => {
+                                    workspaces_screen =
+                                        Some(WorkspacesScreen::load(session_list.all_sessions()));
+                                    screen = Screen::Workspaces;
                                 }
                                 SessionListAction::Attach { session_name } => {
                                     tui::restore()?;
@@ -207,6 +221,32 @@ fn main() -> Result<()> {
                                     screen = Screen::SessionList;
                                 }
                                 Action::None => {}
+                            }
+                        }
+                        Screen::Workspaces => {
+                            let action = workspaces_screen
+                                .as_mut()
+                                .map(|ws| ws.handle_key(key))
+                                .unwrap_or(WorkspacesAction::None);
+                            match action {
+                                WorkspacesAction::Back => {
+                                    workspaces_screen = None;
+                                    screen = Screen::SessionList;
+                                }
+                                WorkspacesAction::NewTaskIn(directory) => {
+                                    let recent = recent_dirs::recent_directories(usize::MAX)
+                                        .unwrap_or_default();
+                                    let last_model = preferences::load_last_model();
+                                    app = App::with_recent_dirs_mode_and_model(
+                                        recent,
+                                        app::FormMode::NewTask,
+                                        last_model.as_deref(),
+                                    );
+                                    app.set_directory(&directory);
+                                    workspaces_screen = None;
+                                    screen = Screen::NewTask;
+                                }
+                                WorkspacesAction::None => {}
                             }
                         }
                         Screen::Launching => {
@@ -273,6 +313,12 @@ fn main() -> Result<()> {
                                 // Still running, keep waiting
                             }
                         }
+                    }
+                }
+                Screen::Workspaces => {
+                    if let Some(ref mut ws) = workspaces_screen {
+                        ws.poll_git_info();
+                        ws.poll_clone();
                     }
                 }
                 _ => {}
